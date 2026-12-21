@@ -11,7 +11,12 @@ const cors = {
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
-const MODEL = Deno.env.get("GEMINI_MODEL") || "gemini-2.5-flash";
+// First model wins; the rest are fallbacks when a model is not available to this key/project.
+const MODELS = [
+  Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash",
+  "gemini-helium",
+  "gemini-3.6-flash",
+];
 const API = "https://generativelanguage.googleapis.com/v1beta/models";
 
 const FREQS = ["OD","OD (morning)","ON (night)","BID","TID","QID","Every 12 h","Every 8 h","Every 6 h","PRN","STAT","Twice weekly","Weekly","Every 2 weeks","Every 3 weeks","Every 4 weeks","Every 3 months"];
@@ -159,29 +164,40 @@ Deno.serve(async (req) => {
     system_instruction: { parts: [{ text: SYSTEM }] },
     contents: [{ role: "user", parts }],
     generationConfig: {
-      temperature: 0.2,
       maxOutputTokens: 16384,
+      // Extraction, not reasoning: keep thinking low so a case sheet comes back in seconds.
+      thinkingConfig: { thinkingLevel: "low" },
       responseMimeType: "application/json",
       responseSchema: mode === "batch" ? BATCH : INTAKE,
     },
   };
 
-  let res: Response;
-  try {
-    res = await fetch(`${API}/${MODEL}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify(payload),
-    });
-  } catch (e) {
-    return json({ error: "AI request failed: " + String((e as Error)?.message ?? e) }, 500);
-  }
-
-  const data = await res.json().catch(() => null) as {
+  type GeminiReply = {
     candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
     promptFeedback?: { blockReason?: string };
     error?: { code?: number; status?: string; message?: string };
-  } | null;
+  };
+  let res: Response | null = null;
+  let data: GeminiReply | null = null;
+  const tried: string[] = [];
+  for (const model of MODELS) {
+    tried.push(model);
+    try {
+      res = await fetch(`${API}/${model}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify(payload),
+      });
+    } catch (e) {
+      return json({ error: "AI request failed: " + String((e as Error)?.message ?? e) }, 500);
+    }
+    data = await res.json().catch(() => null);
+    if (res.ok) break;
+    // Model not available to this key/project: try the next one.
+    if (res.status === 404 || data?.error?.status === "NOT_FOUND") continue;
+    break;
+  }
+  if (!res) return json({ error: "AI request failed" }, 500);
 
   if (!res.ok) {
     const status = data?.error?.status ?? "";
@@ -189,7 +205,7 @@ Deno.serve(async (req) => {
     if (status === "UNAUTHENTICATED" || status === "PERMISSION_DENIED" || status === "INVALID_ARGUMENT" || res.status === 401 || res.status === 403) {
       return json({ error: "The AI key is invalid — the admin should check GEMINI_API_KEY." }, 502);
     }
-    return json({ error: "AI error: " + (data?.error?.message ?? res.statusText) }, 502);
+    return json({ error: "AI error: " + (data?.error?.message ?? res.statusText) + " (models tried: " + tried.join(", ") + ")" }, 502);
   }
 
   const cand = data?.candidates?.[0];
