@@ -15,7 +15,7 @@ A free, installable web app (PWA) for psychiatry departments: residents, consult
 - **Rating scales** — CIWA-Ar, COWS, C-SSRS, BPRS, HAM-D, YMRS, Bush-Francis, NMS, serotonin syndrome, DASA.
 - **Nursing interface** — medication round (given / refused / held), PRN with RASS, shift ratings, Brøset violence checklist, observation level, vitals with automatic NEWS2; alerts reach the doctors.
 - **On-call rota**, team management with admin approval, phone-number login, app lock (passcode + Face ID / fingerprint), day/night theme.
-- **Optional AI** (Claude API): fill a new case from dictation or photos of the sheet; dictated ward round updates every case. Arabic–English medical code-switching supported.
+- **Optional AI** (Google Gemini API): fill a new case from dictation or photos of the sheet; dictated ward round updates every case. Arabic–English medical code-switching supported.
 
 ## How it is built
 - One static `index.html` (no build step) + [Supabase](https://supabase.com) (Postgres + auth + row-level security).
